@@ -11,13 +11,17 @@ interface GameStatsProps {
   guessedLetters: string[];
   incorrectGuesses: number;
   gameState: string;
+  score?: number;
+  timeSpent?: number;
 }
 
 export const GameStats: React.FC<GameStatsProps> = ({ 
   word, 
   guessedLetters, 
   incorrectGuesses, 
-  gameState 
+  gameState,
+  score,
+  timeSpent
 }) => {
   if (!word) return null;
 
@@ -78,6 +82,24 @@ export const GameStats: React.FC<GameStatsProps> = ({
             {gameState === 'playing' ? 'In Progress' : gameState}
           </Badge>
         </div>
+        
+        {score !== undefined && (
+          <div className="flex justify-between items-center">
+            <span className="text-sm text-muted-foreground">Score:</span>
+            <span className={`text-sm font-bold ${score > 150 ? 'text-green-600' : score > 100 ? 'text-blue-600' : 'text-gray-600'}`}>
+              {score} points
+            </span>
+          </div>
+        )}
+        
+        {timeSpent !== undefined && timeSpent > 0 && (
+          <div className="flex justify-between items-center">
+            <span className="text-sm text-muted-foreground">Time:</span>
+            <span className="text-sm font-medium">
+              {Math.floor(timeSpent / 60)}:{(timeSpent % 60).toString().padStart(2, '0')}
+            </span>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

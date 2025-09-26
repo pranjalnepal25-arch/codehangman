@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { calculateScore } from "./scoring";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Word management routes
@@ -98,7 +99,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         guessedLetters: "",
         incorrectGuesses: 0,
         isWon: false,
-        isCompleted: false
+        isCompleted: false,
+        score: 0,
+        hintsUsed: 0,
+        timeSpent: 0
       });
 
       res.json({
@@ -117,7 +121,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/games/:id/guess", async (req, res) => {
     try {
       const { id } = req.params;
-      const { letter } = req.body;
+      const { letter, timeSpentSeconds } = req.body;
 
       if (!letter || letter.length !== 1 || !/[A-Z]/.test(letter.toUpperCase())) {
         return res.status(400).json({ error: "Invalid letter" });
@@ -153,11 +157,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const isWon = wordLetters.every(letter => newGuesses.includes(letter));
       const isCompleted = isWon || (newIncorrectGuesses || 0) >= 6;
 
+      let finalScore = game.score || 0;
+      let finalTimeSpent = timeSpentSeconds || game.timeSpent || 0;
+
+      // Calculate score when game is completed
+      if (isCompleted && !game.isCompleted) {
+        finalScore = calculateScore({
+          difficulty: word.difficulty as 'easy' | 'medium' | 'hard',
+          incorrectGuesses: newIncorrectGuesses,
+          timeSpentSeconds: finalTimeSpent,
+          hintsUsed: game.hintsUsed || 0,
+          wordLength: word.word.replace(/\s/g, '').length
+        });
+      }
+
       const updatedGame = await storage.updateGame(parseInt(id), {
         guessedLetters: newGuesses.join(','),
         incorrectGuesses: newIncorrectGuesses,
         isWon,
-        isCompleted
+        isCompleted,
+        score: finalScore,
+        timeSpent: finalTimeSpent
       });
 
       res.json({
@@ -167,6 +187,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         incorrectGuesses: newIncorrectGuesses,
         isWon,
         isCompleted,
+        score: finalScore,
+        timeSpent: finalTimeSpent,
         lastGuess: {
           letter: normalizedLetter,
           correct: isCorrectGuess

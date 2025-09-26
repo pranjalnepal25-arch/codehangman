@@ -18,6 +18,8 @@ interface GameData {
   incorrectGuesses: number;
   isWon: boolean;
   isCompleted: boolean;
+  score?: number;
+  timeSpent?: number;
 }
 
 interface HangmanState {
@@ -25,6 +27,7 @@ interface HangmanState {
   gameState: GameState;
   currentGame: GameData | null;
   difficulty: Difficulty;
+  gameStartTime: number | null;
   
   // Word management
   words: Word[];
@@ -61,6 +64,7 @@ export const useHangman = create<HangmanState>()(
     gameState: "setup",
     currentGame: null,
     difficulty: "medium",
+    gameStartTime: null,
     words: [],
     isLoadingWords: false,
     showWordManager: false,
@@ -94,6 +98,7 @@ export const useHangman = create<HangmanState>()(
         set({ 
           currentGame: gameData, 
           gameState: "playing",
+          gameStartTime: Date.now(),
           message: ""
         });
       } catch (error) {
@@ -105,14 +110,16 @@ export const useHangman = create<HangmanState>()(
     },
     
     makeGuess: async (letter: string) => {
-      const { currentGame } = get();
+      const { currentGame, gameStartTime } = get();
       if (!currentGame) return;
       
       try {
+        const timeSpentSeconds = gameStartTime ? Math.floor((Date.now() - gameStartTime) / 1000) : 0;
+        
         const response = await fetch(`/api/games/${currentGame.gameId}/guess`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ letter })
+          body: JSON.stringify({ letter, timeSpentSeconds })
         });
         
         if (!response.ok) {
@@ -128,12 +135,12 @@ export const useHangman = create<HangmanState>()(
           if (updatedGame.isWon) {
             set({ 
               gameState: "won",
-              message: "Congratulations! You won!" 
+              message: `Congratulations! You won with a score of ${updatedGame.score || 0}!` 
             });
           } else {
             set({ 
               gameState: "lost",
-              message: `Game over! The word was "${updatedGame.word.word}"` 
+              message: `Game over! The word was "${updatedGame.word.word}". Score: ${updatedGame.score || 0}` 
             });
           }
         }
@@ -149,6 +156,7 @@ export const useHangman = create<HangmanState>()(
       set({ 
         currentGame: null, 
         gameState: "setup",
+        gameStartTime: null,
         message: ""
       });
     },

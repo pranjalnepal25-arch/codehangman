@@ -188,6 +188,8 @@ export const GameBoard: React.FC = () => {
                 guessedLetters={currentGame.guessedLetters}
                 incorrectGuesses={currentGame.incorrectGuesses}
                 gameState={gameState}
+                score={currentGame.score}
+                timeSpent={currentGame.timeSpent}
               />
             </div>
 
