@@ -146,12 +146,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const newGuesses = [...currentGuesses, normalizedLetter];
       const isCorrectGuess = word.word.includes(normalizedLetter);
-      const newIncorrectGuesses = isCorrectGuess ? game.incorrectGuesses : game.incorrectGuesses + 1;
+      const newIncorrectGuesses = isCorrectGuess ? (game.incorrectGuesses || 0) : (game.incorrectGuesses || 0) + 1;
 
       // Check win condition
       const wordLetters = word.word.replace(/\s/g, '').split('');
       const isWon = wordLetters.every(letter => newGuesses.includes(letter));
-      const isCompleted = isWon || newIncorrectGuesses >= 6;
+      const isCompleted = isWon || (newIncorrectGuesses || 0) >= 6;
 
       const updatedGame = await storage.updateGame(parseInt(id), {
         guessedLetters: newGuesses.join(','),

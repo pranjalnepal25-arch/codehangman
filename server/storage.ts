@@ -1,7 +1,13 @@
-import { users, words, games, type User, type InsertUser, type Word, type InsertWord, type Game, type InsertGame } from "@shared/schema";
-
-// modify the interface with any CRUD methods
-// you might need
+import { eq, sql } from "drizzle-orm";
+import { db } from "./db";
+import { 
+  users, words, games, players, playerStats,
+  type User, type InsertUser, 
+  type Word, type InsertWord, 
+  type Game, type InsertGame,
+  type Player, type InsertPlayer,
+  type PlayerStats, type InsertPlayerStats 
+} from "@shared/schema";
 
 export interface IStorage {
   // User methods
@@ -21,29 +27,34 @@ export interface IStorage {
   getGame(id: number): Promise<Game | undefined>;
   createGame(game: InsertGame): Promise<Game>;
   updateGame(id: number, game: Partial<InsertGame>): Promise<Game | undefined>;
+  
+  // Player methods
+  getPlayer(id: number): Promise<Player | undefined>;
+  getPlayerByName(name: string): Promise<Player | undefined>;
+  createPlayer(player: InsertPlayer): Promise<Player>;
+  
+  // Player Stats methods
+  getPlayerStats(playerId: number): Promise<PlayerStats | undefined>;
+  createPlayerStats(stats: InsertPlayerStats): Promise<PlayerStats>;
+  updatePlayerStats(playerId: number, stats: Partial<InsertPlayerStats>): Promise<PlayerStats | undefined>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<number, User>;
-  private words: Map<number, Word>;
-  private games: Map<number, Game>;
-  private currentUserId: number;
-  private currentWordId: number;
-  private currentGameId: number;
+export class DatabaseStorage implements IStorage {
+  private initialized = false;
 
-  constructor() {
-    this.users = new Map();
-    this.words = new Map();
-    this.games = new Map();
-    this.currentUserId = 1;
-    this.currentWordId = 1;
-    this.currentGameId = 1;
+  async init() {
+    if (this.initialized) return;
     
-    // Initialize with some default words
-    this.initializeDefaultWords();
+    // Check if we need to seed default words
+    const wordCount = await db.select({ count: sql<number>`count(*)` }).from(words);
+    if (wordCount[0].count === 0) {
+      await this.seedDefaultWords();
+    }
+    
+    this.initialized = true;
   }
 
-  private initializeDefaultWords() {
+  private async seedDefaultWords() {
     const defaultWords = [
       { word: "JAVASCRIPT", category: "programming", difficulty: "medium" },
       { word: "COMPUTER", category: "technology", difficulty: "easy" },
@@ -67,119 +78,124 @@ export class MemStorage implements IStorage {
       { word: "INTERFACE", category: "programming", difficulty: "medium" }
     ];
 
-    defaultWords.forEach(wordData => {
-      const word: Word = {
-        id: this.currentWordId++,
-        word: wordData.word,
-        category: wordData.category,
-        difficulty: wordData.difficulty,
-        createdAt: new Date()
-      };
-      this.words.set(word.id, word);
-    });
+    await db.insert(words).values(defaultWords);
   }
 
   // User methods
   async getUser(id: number): Promise<User | undefined> {
-    return this.users.get(id);
+    await this.init();
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    await this.init();
+    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = this.currentUserId++;
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+    await this.init();
+    const result = await db.insert(users).values(insertUser).returning();
+    return result[0];
   }
 
   // Word methods
   async getAllWords(): Promise<Word[]> {
-    return Array.from(this.words.values()).sort((a, b) => a.word.localeCompare(b.word));
+    await this.init();
+    return await db.select().from(words).orderBy(words.word);
   }
 
   async getWord(id: number): Promise<Word | undefined> {
-    return this.words.get(id);
+    await this.init();
+    const result = await db.select().from(words).where(eq(words.id, id)).limit(1);
+    return result[0];
   }
 
   async getRandomWord(difficulty?: string): Promise<Word | undefined> {
-    const allWords = Array.from(this.words.values());
-    const filteredWords = difficulty 
-      ? allWords.filter(word => word.difficulty === difficulty)
-      : allWords;
+    await this.init();
     
-    if (filteredWords.length === 0) {
-      return undefined;
-    }
-
-    const randomIndex = Math.floor(Math.random() * filteredWords.length);
-    return filteredWords[randomIndex];
+    const result = difficulty 
+      ? await db.select().from(words).where(eq(words.difficulty, difficulty)).orderBy(sql`random()`).limit(1)
+      : await db.select().from(words).orderBy(sql`random()`).limit(1);
+    
+    return result[0];
   }
 
   async createWord(insertWord: InsertWord): Promise<Word> {
-    const id = this.currentWordId++;
-    const word: Word = { 
-      ...insertWord, 
-      id,
-      createdAt: new Date()
-    };
-    this.words.set(id, word);
-    return word;
+    await this.init();
+    const result = await db.insert(words).values(insertWord).returning();
+    return result[0];
   }
 
   async updateWord(id: number, updateData: Partial<InsertWord>): Promise<Word | undefined> {
-    const existingWord = this.words.get(id);
-    if (!existingWord) {
-      return undefined;
-    }
-
-    const updatedWord: Word = { 
-      ...existingWord, 
-      ...updateData,
-      id // Ensure ID doesn't change
-    };
-    this.words.set(id, updatedWord);
-    return updatedWord;
+    await this.init();
+    const result = await db.update(words).set(updateData).where(eq(words.id, id)).returning();
+    return result[0];
   }
 
   async deleteWord(id: number): Promise<boolean> {
-    return this.words.delete(id);
+    await this.init();
+    const result = await db.delete(words).where(eq(words.id, id));
+    return result.rowCount > 0;
   }
 
   // Game methods
   async getGame(id: number): Promise<Game | undefined> {
-    return this.games.get(id);
+    await this.init();
+    const result = await db.select().from(games).where(eq(games.id, id)).limit(1);
+    return result[0];
   }
 
   async createGame(insertGame: InsertGame): Promise<Game> {
-    const id = this.currentGameId++;
-    const game: Game = { 
-      ...insertGame, 
-      id,
-      createdAt: new Date()
-    };
-    this.games.set(id, game);
-    return game;
+    await this.init();
+    const result = await db.insert(games).values(insertGame).returning();
+    return result[0];
   }
 
   async updateGame(id: number, updateData: Partial<InsertGame>): Promise<Game | undefined> {
-    const existingGame = this.games.get(id);
-    if (!existingGame) {
-      return undefined;
-    }
+    await this.init();
+    const result = await db.update(games).set(updateData).where(eq(games.id, id)).returning();
+    return result[0];
+  }
 
-    const updatedGame: Game = { 
-      ...existingGame, 
-      ...updateData,
-      id // Ensure ID doesn't change
-    };
-    this.games.set(id, updatedGame);
-    return updatedGame;
+  // Player methods
+  async getPlayer(id: number): Promise<Player | undefined> {
+    await this.init();
+    const result = await db.select().from(players).where(eq(players.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getPlayerByName(name: string): Promise<Player | undefined> {
+    await this.init();
+    const result = await db.select().from(players).where(eq(players.name, name)).limit(1);
+    return result[0];
+  }
+
+  async createPlayer(insertPlayer: InsertPlayer): Promise<Player> {
+    await this.init();
+    const result = await db.insert(players).values(insertPlayer).returning();
+    return result[0];
+  }
+
+  // Player Stats methods
+  async getPlayerStats(playerId: number): Promise<PlayerStats | undefined> {
+    await this.init();
+    const result = await db.select().from(playerStats).where(eq(playerStats.playerId, playerId)).limit(1);
+    return result[0];
+  }
+
+  async createPlayerStats(insertStats: InsertPlayerStats): Promise<PlayerStats> {
+    await this.init();
+    const result = await db.insert(playerStats).values(insertStats).returning();
+    return result[0];
+  }
+
+  async updatePlayerStats(playerId: number, updateData: Partial<InsertPlayerStats>): Promise<PlayerStats | undefined> {
+    await this.init();
+    const result = await db.update(playerStats).set(updateData).where(eq(playerStats.playerId, playerId)).returning();
+    return result[0];
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
